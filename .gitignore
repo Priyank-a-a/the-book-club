@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+.env.*.local
+.DS_Store
+coverage/
+.vercel/
+*.log
+.vite/
+client/dist/
+server/coverage/
