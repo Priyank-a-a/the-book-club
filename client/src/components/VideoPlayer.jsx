@@ -10,7 +10,7 @@ function formatTime(seconds) {
 }
 
 const VideoPlayer = forwardRef(function VideoPlayer(
-  { bookId, src, initialPosition = 0, onPositionSaved, onTimeUpdate },
+  { bookId, src, initialPosition = 0, onPositionSaved, onTimeUpdate, pins = [] },
   ref,
 ) {
   const videoRef = useRef(null);
@@ -39,8 +39,9 @@ const VideoPlayer = forwardRef(function VideoPlayer(
     },
   }));
 
-  async function persistPosition(reason) {
-    const video = videoRef.current;
+  async function persistPosition(reason, videoEl) {
+    // On unmount React clears videoRef before effect cleanup runs.
+    const video = videoEl || videoRef.current;
     if (!video || !bookId) return;
 
     const position = Number(video.currentTime.toFixed(2));
@@ -70,7 +71,7 @@ const VideoPlayer = forwardRef(function VideoPlayer(
       })
       .catch((err) => {
         setError(friendlyError(err, "Could not save playback position."));
-        throw err;
+        return null;
       })
       .finally(() => {
         if (saveInFlightRef.current === request) {
@@ -100,6 +101,19 @@ const VideoPlayer = forwardRef(function VideoPlayer(
     if (!video) return;
     video.pause();
     setIsPlaying(false);
+  }
+
+  function handleTogglePlay() {
+    if (isPlaying) handlePause();
+    else handlePlay();
+  }
+
+  function handlePinClick(seconds) {
+    const video = videoRef.current;
+    if (!video || !Number.isFinite(seconds)) return;
+    video.currentTime = Math.max(0, seconds);
+    setDisplayTime(video.currentTime);
+    onTimeUpdate?.(video.currentTime);
   }
 
   function handleSeekInput(event) {
@@ -203,6 +217,8 @@ const VideoPlayer = forwardRef(function VideoPlayer(
     }, 5000);
 
     function handlePageHide() {
+      // Before metadata/resume, currentTime is a meaningless 0.
+      if (!resumeAppliedRef.current) return;
       const position = Number(video.currentTime.toFixed(2));
       if (!bookId || !Number.isFinite(position)) return;
       try {
@@ -229,18 +245,24 @@ const VideoPlayer = forwardRef(function VideoPlayer(
       video.removeEventListener("error", handleVideoError);
       window.clearInterval(intervalId);
       window.removeEventListener("pagehide", handlePageHide);
-      persistPosition("force");
+      // Skips StrictMode's dev-only remount and unmounts before the video loaded,
+      // which would otherwise overwrite the saved position with 0.
+      if (resumeAppliedRef.current) persistPosition("force", video);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookId, src]);
 
+  const visiblePins =
+    duration > 0
+      ? pins.filter((p) => Number.isFinite(p.time) && p.time <= duration)
+      : [];
+
   return (
     <section className="panel">
-      <h2 className="panel-title">Intro video</h2>
-      <p className="status video-caption">
-        Shared sample MP4 for every book. Use Play, Pause, and the seek bar —
-        position is saved so refresh resumes here.
-      </p>
+      <div className="panel-head">
+        <h2 className="panel-title">Intro video</h2>
+        {status && <span className="video-status">{status}</span>}
+      </div>
 
       <div className="video-shell">
         <video
@@ -249,33 +271,27 @@ const VideoPlayer = forwardRef(function VideoPlayer(
           src={src}
           playsInline
           preload="metadata"
+          onClick={handleTogglePlay}
         >
           Sorry, your browser does not support embedded videos.
         </video>
 
         <div className="video-controls" role="group" aria-label="Video controls">
-          <div className="btn-row">
+          <div className="control-row">
             <button
               type="button"
-              className="btn primary"
-              onClick={handlePlay}
-              disabled={isPlaying}
-              aria-pressed={isPlaying}
+              className="btn primary play-btn"
+              onClick={handleTogglePlay}
+              aria-label={isPlaying ? "Pause video" : "Play video"}
             >
-              Play
+              {isPlaying ? "Pause" : "Play"}
             </button>
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={handlePause}
-              disabled={!isPlaying}
-              aria-pressed={!isPlaying}
-            >
-              Pause
-            </button>
+            <span className="time-readout">
+              {formatTime(displayTime)} / {formatTime(duration)}
+            </span>
           </div>
 
-          <label className="seek-label" htmlFor={`seek-${bookId}`}>
+          <label className="seek-label sr-only" htmlFor={`seek-${bookId}`}>
             Seek
           </label>
           <input
@@ -296,12 +312,21 @@ const VideoPlayer = forwardRef(function VideoPlayer(
             aria-label="Seek video position"
           />
 
-          <div className="video-meta">
-            <span>
-              {formatTime(displayTime)} / {formatTime(duration)}
-            </span>
-            {status && <span className="video-status">{status}</span>}
-          </div>
+          {visiblePins.length > 0 && (
+            <div className="pin-track" aria-label="Pinned notes">
+              {visiblePins.map((pin) => (
+                <button
+                  key={pin.id}
+                  type="button"
+                  className="pin-marker"
+                  style={{ left: `${(pin.time / duration) * 100}%` }}
+                  onClick={() => handlePinClick(pin.time)}
+                  title={`${formatTime(pin.time)} — ${pin.text}`}
+                  aria-label={`Jump to note at ${formatTime(pin.time)}`}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

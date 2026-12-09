@@ -1,4 +1,5 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { Book } from "../models/Book.js";
 import {
   formatNote,
@@ -6,6 +7,8 @@ import {
   unknownBookPayload,
   unknownNotePayload,
   validateNoteText,
+  validatePinTime,
+  validatePosition,
 } from "../lib/notes.js";
 
 const router = Router();
@@ -40,6 +43,20 @@ function formatBookDetail(b) {
 
 function sendUnknownBook(res) {
   return res.status(404).json(unknownBookPayload());
+}
+
+function sendValidationError(res, validated) {
+  return res.status(validated.status).json({
+    error: validated.error,
+    message: validated.message,
+  });
+}
+
+/** After a note-scoped update matched nothing, report whether the book or the note is missing. */
+async function sendMissingBookOrNote(res, bookId) {
+  const exists = await Book.exists({ _id: bookId });
+  if (!exists) return sendUnknownBook(res);
+  return res.status(404).json(unknownNotePayload());
 }
 
 router.get("/books", async (req, res, next) => {
@@ -90,29 +107,25 @@ router.post("/books/:id/notes", async (req, res, next) => {
 
     const validated = validateNoteText(req.body?.text);
     if (!validated.ok) {
-      return res.status(validated.status).json({
-        error: validated.error,
-        message: validated.message,
-      });
+      return sendValidationError(res, validated);
+    }
+    const pin = validatePinTime(req.body?.pinTime);
+    if (!pin.ok) {
+      return sendValidationError(res, pin);
     }
 
-    const book = await Book.findById(id);
+    // Atomic $push so concurrent writers on the same book never conflict.
+    const noteId = new mongoose.Types.ObjectId();
+    const book = await Book.findByIdAndUpdate(
+      id,
+      { $push: { notes: { _id: noteId, text: validated.text, pinTime: pin.pinTime } } },
+      { new: true, runValidators: true },
+    ).lean();
     if (!book) {
       return sendUnknownBook(res);
     }
 
-    const note = {
-      text: validated.text,
-      pinTime:
-        typeof req.body?.pinTime === "number" && req.body.pinTime >= 0
-          ? req.body.pinTime
-          : null,
-    };
-
-    book.notes.push(note);
-    await book.save();
-
-    const created = book.notes[book.notes.length - 1];
+    const created = book.notes.find((n) => String(n._id) === String(noteId));
     res.status(201).json({ note: formatNote(created) });
   } catch (err) {
     next(err);
@@ -131,31 +144,32 @@ router.patch("/books/:id/notes/:noteId", async (req, res, next) => {
 
     const validated = validateNoteText(req.body?.text);
     if (!validated.ok) {
-      return res.status(validated.status).json({
-        error: validated.error,
-        message: validated.message,
-      });
+      return sendValidationError(res, validated);
     }
 
-    const book = await Book.findById(id);
-    if (!book) {
-      return sendUnknownBook(res);
-    }
-
-    const note = book.notes.id(noteId);
-    if (!note) {
-      return res.status(404).json(unknownNotePayload());
-    }
-
-    note.text = validated.text;
+    const set = {
+      "notes.$.text": validated.text,
+      "notes.$.updatedAt": new Date(),
+    };
+    // pinTime only changes when the client explicitly sends it.
     if (Object.prototype.hasOwnProperty.call(req.body || {}, "pinTime")) {
-      note.pinTime =
-        typeof req.body.pinTime === "number" && req.body.pinTime >= 0
-          ? req.body.pinTime
-          : null;
+      const pin = validatePinTime(req.body.pinTime);
+      if (!pin.ok) {
+        return sendValidationError(res, pin);
+      }
+      set["notes.$.pinTime"] = pin.pinTime;
     }
 
-    await book.save();
+    const book = await Book.findOneAndUpdate(
+      { _id: id, "notes._id": noteId },
+      { $set: set },
+      { new: true, runValidators: true },
+    ).lean();
+    if (!book) {
+      return sendMissingBookOrNote(res, id);
+    }
+
+    const note = book.notes.find((n) => String(n._id) === String(noteId));
     res.json({ note: formatNote(note) });
   } catch (err) {
     next(err);
@@ -172,18 +186,14 @@ router.delete("/books/:id/notes/:noteId", async (req, res, next) => {
       return res.status(404).json(unknownNotePayload());
     }
 
-    const book = await Book.findById(id);
+    const book = await Book.findOneAndUpdate(
+      { _id: id, "notes._id": noteId },
+      { $pull: { notes: { _id: noteId } } },
+    ).lean();
     if (!book) {
-      return sendUnknownBook(res);
+      return sendMissingBookOrNote(res, id);
     }
 
-    const note = book.notes.id(noteId);
-    if (!note) {
-      return res.status(404).json(unknownNotePayload());
-    }
-
-    note.deleteOne();
-    await book.save();
     res.status(204).send();
   } catch (err) {
     next(err);
@@ -198,18 +208,14 @@ router.put("/books/:id/position", async (req, res, next) => {
       return sendUnknownBook(res);
     }
 
-    const raw = req.body?.position;
-    const position = typeof raw === "number" ? raw : Number(raw);
-    if (!Number.isFinite(position) || position < 0) {
-      return res.status(400).json({
-        error: "Invalid position",
-        message: "Position must be a number of seconds greater than or equal to 0.",
-      });
+    const validated = validatePosition(req.body?.position);
+    if (!validated.ok) {
+      return sendValidationError(res, validated);
     }
 
     const book = await Book.findByIdAndUpdate(
       id,
-      { videoPosition: position },
+      { videoPosition: validated.position },
       { new: true },
     ).lean();
 

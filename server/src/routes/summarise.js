@@ -2,10 +2,11 @@ import { Router } from "express";
 import { Book } from "../models/Book.js";
 import { isValidObjectId, unknownBookPayload } from "../lib/notes.js";
 import {
-  assertWithinSummaryLimit,
+  assertSummaryConfigured,
   getSummaryUsage,
-  incrementSummaryUsage,
-  streamNotesSummary,
+  openNotesSummaryStream,
+  releaseSummarySlot,
+  reserveSummarySlot,
 } from "../lib/summarise.js";
 
 const router = Router();
@@ -19,7 +20,31 @@ router.get("/summarise/usage", async (_req, res, next) => {
   }
 });
 
-router.post("/books/:id/summarise", async (req, res, next) => {
+function sendSummaryError(res, err) {
+  const status = err.status || 500;
+  if (status >= 500 && !err.code) {
+    console.error(err);
+  }
+  const message =
+    err.code || status < 500 ? err.message : "Summary failed. Please try again.";
+  if (res.headersSent) {
+    res.write(
+      `event: error\ndata: ${JSON.stringify({
+        error: err.code || "SUMMARY_ERROR",
+        message,
+      })}\n\n`,
+    );
+    return res.end();
+  }
+  return res.status(status).json({
+    error: err.code || "SUMMARY_ERROR",
+    message,
+  });
+}
+
+router.post("/books/:id/summarise", async (req, res) => {
+  let reserved = null;
+  let completed = false;
   try {
     const { id } = req.params;
     if (!isValidObjectId(id)) {
@@ -43,7 +68,9 @@ router.post("/books/:id/summarise", async (req, res, next) => {
       });
     }
 
-    await assertWithinSummaryLimit();
+    assertSummaryConfigured();
+    reserved = await reserveSummarySlot();
+    const stream = await openNotesSummaryStream(noteTexts);
 
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -57,30 +84,21 @@ router.post("/books/:id/summarise", async (req, res, next) => {
     );
 
     let full = "";
-    for await (const chunk of streamNotesSummary(noteTexts)) {
+    for await (const chunk of stream) {
       full += chunk;
       res.write(`event: chunk\ndata: ${JSON.stringify({ text: chunk })}\n\n`);
     }
 
-    const usage = await incrementSummaryUsage();
+    completed = true;
     res.write(
-      `event: done\ndata: ${JSON.stringify({ text: full, usage })}\n\n`,
+      `event: done\ndata: ${JSON.stringify({ text: full, usage: reserved })}\n\n`,
     );
     res.end();
   } catch (err) {
-    if (res.headersSent) {
-      res.write(
-        `event: error\ndata: ${JSON.stringify({
-          error: err.code || "SUMMARY_ERROR",
-          message: err.message || "Summary failed",
-        })}\n\n`,
-      );
-      return res.end();
+    if (reserved && !completed) {
+      await releaseSummarySlot(reserved.day).catch(() => {});
     }
-    res.status(err.status || 500).json({
-      error: err.code || "SUMMARY_ERROR",
-      message: err.message || "Summary failed",
-    });
+    sendSummaryError(res, err);
   }
 });
 

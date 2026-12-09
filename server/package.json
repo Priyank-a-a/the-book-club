@@ -9,7 +9,7 @@
     "start": "node src/index.js",
     "seed": "node src/seed.js",
     "update:video-url": "node src/updateVideoUrls.js",
-    "test": "node --test test/notes.test.js"
+    "test": "node --test test/lib.test.js test/notes.test.js test/books.test.js test/summarise.test.js test/summarise-unconfigured.test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

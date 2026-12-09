@@ -16,7 +16,7 @@ Full-stack book club app: browse books, watch a shared intro video, and keep not
 | Book detail | Done |
 | Notes CRUD + validation JSON errors | Done |
 | Automated API tests | Done (`npm test`) |
-| Video play / pause / seek + resume position | Done |
+| Video play / pause / seek + resume position (resumes after a browser refresh or server restart + refresh; in-app navigation and fresh visits start at 0:00) | Done |
 | Pin notes to video time + click-to-seek | Done |
 | Edit note keeps original `pinTime` | Done |
 | Mobile + loading + clear errors | Done |
@@ -69,7 +69,9 @@ npm run dev
 npm test
 ```
 
-Covers empty notes, notes over 2000 characters, unknown book IDs, and basic CRUD.
+Runs the API suite (`node --test`, needs local MongoDB; uses throwaway `book-club-notes-test*` databases and a fake Groq stream) and the UI suite (Vitest + React Testing Library in jsdom). Run either alone with `npm test --prefix server` or `npm test --prefix client`.
+
+All tested scenarios, edge cases, and breakages found during exploratory testing are listed in [`test-scenarios.csv`](test-scenarios.csv).
 
 ## Shared sample video
 
@@ -107,7 +109,7 @@ Create a GitHub repo and push this project (grant the reviewer access).
 | --- | --- |
 | `MONGODB_URI` | Atlas connection string (required) |
 | `SAMPLE_VIDEO_URL` | `/videos/intro.mp4` (optional; this is the default) |
-| `CLIENT_ORIGIN` | Your Vercel URL, e.g. `https://your-app.vercel.app` |
+| `CLIENT_ORIGIN` | Your Vercel URL, e.g. `https://your-app.vercel.app` (comma-separate several). Only these origins, localhost:5173 and the current deployment's `VERCEL_URL` pass CORS. |
 | `GROQ_API_KEY` | Free Groq key for AI summary (optional but needed for Summarise) |
 | `SUMMARY_DAILY_LIMIT` | `10` (optional) |
 

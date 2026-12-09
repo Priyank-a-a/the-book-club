@@ -2,6 +2,12 @@ import { useState } from "react";
 import { createNote, deleteNote, friendlyError, updateNote } from "../api.js";
 
 const MAX_LENGTH = 2000;
+const INVISIBLE_CHARS = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+/** Matches the server: count code points so an emoji is one character. */
+function charCount(text) {
+  return [...text.trim()].length;
+}
 
 function formatTime(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -12,11 +18,10 @@ function formatTime(seconds) {
 }
 
 function validateDraft(text) {
-  const trimmed = text.trim();
-  if (!trimmed) {
+  if (!text.replace(INVISIBLE_CHARS, "").trim()) {
     return "Note text cannot be empty.";
   }
-  if (trimmed.length > MAX_LENGTH) {
+  if (charCount(text) > MAX_LENGTH) {
     return `Note text cannot exceed ${MAX_LENGTH} characters.`;
   }
   return "";
@@ -65,7 +70,8 @@ export default function NotesPanel({
       if (!note?.id) {
         throw new Error("Save succeeded but the server returned no note.");
       }
-      onNotesChange([...(notes || []), note]);
+      // Updater form: other requests may have changed the list meanwhile.
+      onNotesChange((prev) => [...(prev || []), note]);
       setDraft("");
       setFormSuccess(
         note.pinTime != null
@@ -112,7 +118,9 @@ export default function NotesPanel({
       const { note } = await updateNote(bookId, editingId, {
         text: editDraft,
       });
-      onNotesChange((notes || []).map((n) => (n.id === note.id ? note : n)));
+      onNotesChange((prev) =>
+        (prev || []).map((n) => (n.id === note.id ? note : n)),
+      );
       cancelEdit();
     } catch (err) {
       setEditError(friendlyError(err, "Could not update note."));
@@ -127,7 +135,7 @@ export default function NotesPanel({
     setDeletingId(noteId);
     try {
       await deleteNote(bookId, noteId);
-      onNotesChange((notes || []).filter((n) => n.id !== noteId));
+      onNotesChange((prev) => (prev || []).filter((n) => n.id !== noteId));
       if (editingId === noteId) cancelEdit();
     } catch (err) {
       setFormError(friendlyError(err, "Could not delete note."));
@@ -143,79 +151,41 @@ export default function NotesPanel({
 
   const liveLabel = formatTime(currentTime);
 
-  return (
-    <section className="panel">
-      <h2 className="panel-title">Notes</h2>
-      <p className="status video-caption">
-        Pin a note to the current video time. Click a pinned note (or Jump) to
-        seek the video to that moment.
-      </p>
+  function isCurrent(note) {
+    return (
+      note.pinTime != null &&
+      currentTime >= note.pinTime &&
+      currentTime - note.pinTime < 3
+    );
+  }
 
-      <form className="note-form" onSubmit={handleCreate}>
-        <label className="field-label" htmlFor="new-note">
-          Add a note
-        </label>
-        <textarea
-          id="new-note"
-          className="note-input"
-          rows={4}
-          value={draft}
-          maxLength={MAX_LENGTH + 50}
-          placeholder="Write something about this moment…"
-          onChange={(e) => {
-            setDraft(e.target.value);
-            if (formError) setFormError("");
-            if (formSuccess) setFormSuccess("");
-          }}
-          disabled={saving}
-        />
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={pinToVideo}
-            onChange={(e) => setPinToVideo(e.target.checked)}
-            disabled={saving}
-          />
-          <span>
-            Pin to current video time{" "}
-            <span className="pin-live">({liveLabel})</span>
-          </span>
-        </label>
-        {formError && (
-          <p className="error inline" role="alert">
-            {formError}
-          </p>
-        )}
-        {formSuccess && (
-          <p className="ok inline" role="status">
-            {formSuccess}
-          </p>
-        )}
-        <div className="form-row">
-          <span className="char-count">
-            {draft.trim().length}/{MAX_LENGTH}
-          </span>
-          <button type="submit" className="btn primary" disabled={saving}>
-            {saving ? "Saving…" : pinToVideo ? "Save & pin" : "Save note"}
-          </button>
-        </div>
-      </form>
+  return (
+    <section className="panel notes-panel">
+      <div className="panel-head">
+        <h2 className="panel-title">Notes</h2>
+        <span className="count-chip">{notes?.length || 0}</span>
+      </div>
 
       {!notes?.length ? (
-        <p className="status">No notes yet.</p>
+        <p className="status notes-empty">
+          No notes yet. Play the intro and capture your first thought below.
+        </p>
       ) : (
         <ul className="notes-list">
           {notes.map((note) => {
             const pinned = note.pinTime != null;
+            const itemClass = isCurrent(note)
+              ? "note-item is-current"
+              : "note-item";
             return (
-              <li key={note.id} className="note-item">
+              <li key={note.id} className={itemClass}>
                 {editingId === note.id ? (
                   <form className="note-form compact" onSubmit={handleUpdate}>
                     <textarea
                       className="note-input"
                       rows={3}
                       value={editDraft}
-                      maxLength={MAX_LENGTH + 50}
+                      maxLength={MAX_LENGTH * 2 + 50}
                       onChange={(e) => {
                         setEditDraft(e.target.value);
                         if (editError) setEditError("");
@@ -235,12 +205,12 @@ export default function NotesPanel({
                     )}
                     <div className="form-row">
                       <span className="char-count">
-                        {editDraft.trim().length}/{MAX_LENGTH}
+                        {charCount(editDraft)}/{MAX_LENGTH}
                       </span>
                       <div className="btn-row">
                         <button
                           type="button"
-                          className="btn ghost"
+                          className="btn ghost small"
                           onClick={cancelEdit}
                           disabled={editSaving}
                         >
@@ -248,7 +218,7 @@ export default function NotesPanel({
                         </button>
                         <button
                           type="submit"
-                          className="btn primary"
+                          className="btn primary small"
                           disabled={editSaving}
                         >
                           {editSaving ? "Saving…" : "Update"}
@@ -258,52 +228,38 @@ export default function NotesPanel({
                   </form>
                 ) : (
                   <>
-                    <button
-                      type="button"
-                      className={pinned ? "note-body is-pinned" : "note-body"}
-                      onClick={() => handleJump(note)}
-                      disabled={!pinned}
-                      title={
-                        pinned
-                          ? `Jump video to ${formatTime(note.pinTime)}`
-                          : "Not pinned to video"
-                      }
-                    >
-                      <span className="note-text">{note.text}</span>
+                    <div className="note-head">
                       {pinned ? (
-                        <span className="pin-badge">
-                          Pinned at {formatTime(note.pinTime)}
-                        </span>
-                      ) : (
-                        <span className="pin-badge is-muted">Not pinned</span>
-                      )}
-                    </button>
-                    <div className="btn-row">
-                      {pinned && (
                         <button
                           type="button"
-                          className="btn primary"
+                          className="time-chip"
                           onClick={() => handleJump(note)}
+                          title={`Jump video to ${formatTime(note.pinTime)}`}
                         >
-                          Jump to pin
+                          {formatTime(note.pinTime)}
                         </button>
+                      ) : (
+                        <span className="time-chip is-muted">Unpinned</span>
                       )}
-                      <button
-                        type="button"
-                        className="btn ghost"
-                        onClick={() => startEdit(note)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="btn danger"
-                        onClick={() => handleDelete(note.id)}
-                        disabled={deletingId === note.id}
-                      >
-                        {deletingId === note.id ? "Deleting…" : "Delete"}
-                      </button>
+                      <div className="note-actions">
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => startEdit(note)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="link-btn danger"
+                          onClick={() => handleDelete(note.id)}
+                          disabled={deletingId === note.id}
+                        >
+                          {deletingId === note.id ? "Deleting…" : "Delete"}
+                        </button>
+                      </div>
                     </div>
+                    <p className="note-text">{note.text}</p>
                   </>
                 )}
               </li>
@@ -311,6 +267,55 @@ export default function NotesPanel({
           })}
         </ul>
       )}
+
+      <form className="note-form composer" onSubmit={handleCreate}>
+        <label className="field-label" htmlFor="new-note">
+          Add a note
+        </label>
+        <textarea
+          id="new-note"
+          className="note-input"
+          rows={3}
+          value={draft}
+          maxLength={MAX_LENGTH * 2 + 50}
+          placeholder="Capture a thought about this moment…"
+          onChange={(e) => {
+            setDraft(e.target.value);
+            if (formError) setFormError("");
+            if (formSuccess) setFormSuccess("");
+          }}
+          disabled={saving}
+        />
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={pinToVideo}
+            onChange={(e) => setPinToVideo(e.target.checked)}
+            disabled={saving}
+          />
+          <span>
+            Pin to video at <span className="pin-live">{liveLabel}</span>
+          </span>
+        </label>
+        {formError && (
+          <p className="error inline" role="alert">
+            {formError}
+          </p>
+        )}
+        {formSuccess && (
+          <p className="ok inline" role="status">
+            {formSuccess}
+          </p>
+        )}
+        <div className="form-row">
+          <span className="char-count">
+            {charCount(draft)}/{MAX_LENGTH}
+          </span>
+          <button type="submit" className="btn primary" disabled={saving}>
+            {saving ? "Saving…" : pinToVideo ? "Save & pin" : "Save note"}
+          </button>
+        </div>
+      </form>
     </section>
   );
 }

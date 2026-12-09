@@ -5,10 +5,7 @@ import {
 } from "../config.js";
 import { SummaryUsage, utcDayKey } from "../models/SummaryUsage.js";
 
-export async function getSummaryUsage() {
-  const day = utcDayKey();
-  const doc = await SummaryUsage.findOne({ day }).lean();
-  const count = doc?.count || 0;
+function usagePayload(day, count) {
   return {
     day,
     count,
@@ -17,46 +14,68 @@ export async function getSummaryUsage() {
   };
 }
 
-export async function assertWithinSummaryLimit() {
-  const usage = await getSummaryUsage();
-  if (usage.count >= SUMMARY_DAILY_LIMIT) {
-    const err = new Error(
-      `Daily summary limit reached (${SUMMARY_DAILY_LIMIT} per day). Try again tomorrow.`,
-    );
-    err.status = 429;
-    err.code = "SUMMARY_LIMIT";
-    throw err;
-  }
-  return usage;
+function limitError() {
+  const err = new Error(
+    `Daily summary limit reached (${SUMMARY_DAILY_LIMIT} per day). Try again tomorrow.`,
+  );
+  err.status = 429;
+  err.code = "SUMMARY_LIMIT";
+  return err;
 }
 
-export async function incrementSummaryUsage() {
+export async function getSummaryUsage() {
   const day = utcDayKey();
-  const doc = await SummaryUsage.findOneAndUpdate(
-    { day },
-    { $inc: { count: 1 } },
-    { upsert: true, new: true },
-  );
-  return {
-    day,
-    count: doc.count,
-    limit: SUMMARY_DAILY_LIMIT,
-    remaining: Math.max(0, SUMMARY_DAILY_LIMIT - doc.count),
-  };
+  const doc = await SummaryUsage.findOne({ day }).lean();
+  return usagePayload(day, doc?.count || 0);
 }
 
 /**
- * Stream a short bullet summary of the given note texts via Groq.
- * Yields plain text chunks (caller writes them to the response).
+ * Atomically claim one summary for today. The count check and increment happen
+ * in a single update so parallel requests cannot exceed the limit.
  */
-export async function* streamNotesSummary(noteTexts) {
-  if (!GROQ_API_KEY) {
-    const err = new Error(
-      "GROQ_API_KEY is not configured on the server. Add it to .env / Vercel env.",
-    );
-    err.status = 503;
+export async function reserveSummarySlot() {
+  const day = utcDayKey();
+  await SummaryUsage.init(); // unique index on `day` must exist before upserting
+  try {
+    const doc = await SummaryUsage.findOneAndUpdate(
+      { day, count: { $lt: SUMMARY_DAILY_LIMIT } },
+      { $inc: { count: 1 } },
+      { upsert: true, new: true },
+    ).lean();
+    return usagePayload(day, doc.count);
+  } catch (err) {
+    // Upsert hit the unique `day` index: today's doc exists and is at the limit.
+    if (err.code === 11000) throw limitError();
     throw err;
   }
+}
+
+/** Give back a reserved slot when the summary could not be produced. */
+export async function releaseSummarySlot(day) {
+  await SummaryUsage.updateOne(
+    { day, count: { $gt: 0 } },
+    { $inc: { count: -1 } },
+  );
+}
+
+export function assertSummaryConfigured() {
+  if (!GROQ_API_KEY) {
+    const err = new Error(
+      "AI summaries are not configured on this server (missing GROQ_API_KEY).",
+    );
+    err.status = 503;
+    err.code = "SUMMARY_UNAVAILABLE";
+    throw err;
+  }
+}
+
+/**
+ * Open a streamed Groq completion for the given note texts.
+ * Resolves once the upstream request succeeded (so callers can still send a
+ * proper HTTP error status), then yields plain text chunks.
+ */
+export async function openNotesSummaryStream(noteTexts) {
+  assertSummaryConfigured();
 
   const notesBlock = noteTexts
     .map((t, i) => `${i + 1}. ${t}`)
@@ -92,13 +111,19 @@ export async function* streamNotesSummary(noteTexts) {
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
+    console.error(`Groq request failed (${response.status}): ${detail.slice(0, 500)}`);
     const err = new Error(
-      `LLM request failed (${response.status}). ${detail.slice(0, 200)}`,
+      `The AI service is unavailable right now (upstream ${response.status}). Please try again later.`,
     );
     err.status = 502;
+    err.code = "SUMMARY_UPSTREAM";
     throw err;
   }
 
+  return readGroqStream(response);
+}
+
+async function* readGroqStream(response) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";

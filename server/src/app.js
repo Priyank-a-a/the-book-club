@@ -5,21 +5,22 @@ import healthRouter from "./routes/health.js";
 import booksRouter from "./routes/books.js";
 import summariseRouter from "./routes/summarise.js";
 
-function isAllowedOrigin(origin) {
-  if (!origin) return true; // same-origin / server-to-server / curl
-  const allowlist = [
-    CLIENT_ORIGIN,
+function allowedOrigins() {
+  const list = [
+    ...String(CLIENT_ORIGIN || "")
+      .split(",")
+      .map((o) => o.trim().replace(/\/$/, "")),
     "http://localhost:5173",
     "http://127.0.0.1:5173",
-  ].filter(Boolean);
-  if (allowlist.includes(origin)) return true;
-  // Vercel preview + production URLs
-  try {
-    const host = new URL(origin).hostname;
-    return host.endsWith(".vercel.app");
-  } catch {
-    return false;
-  }
+  ];
+  // Set automatically by Vercel for the current deployment.
+  if (process.env.VERCEL_URL) list.push(`https://${process.env.VERCEL_URL}`);
+  return list.filter(Boolean);
+}
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true; // same-origin / server-to-server / curl
+  return allowedOrigins().includes(origin);
 }
 
 export function createApp() {
@@ -46,10 +47,34 @@ export function createApp() {
   app.use("/api", booksRouter);
   app.use("/api", summariseRouter);
 
+  app.use("/api", (req, res) => {
+    res.status(404).json({
+      error: "Not found",
+      message: `No API route for ${req.method} ${req.originalUrl.split("?")[0]}.`,
+    });
+  });
+
   app.use((err, _req, res, _next) => {
     console.error(err);
-    res.status(err.status || 500).json({
-      error: err.message || "Internal server error",
+    if (err.type === "entity.parse.failed") {
+      return res.status(400).json({
+        error: "Invalid JSON",
+        message: "Request body is not valid JSON.",
+      });
+    }
+    if (err.type === "entity.too.large") {
+      return res.status(413).json({
+        error: "Payload too large",
+        message: "Request body is too large.",
+      });
+    }
+    const status = err.status || err.statusCode || 500;
+    if (status < 500 && err.expose) {
+      return res.status(status).json({ error: err.message });
+    }
+    res.status(500).json({
+      error: "Internal server error",
+      message: "Something went wrong on the server.",
     });
   });
 

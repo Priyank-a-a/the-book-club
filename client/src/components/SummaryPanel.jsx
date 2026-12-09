@@ -61,7 +61,13 @@ export default function SummaryPanel({ bookId, notesCount }) {
         if (next) setUsage(next);
       }
     } catch (err) {
-      setError(friendlyError(err, "Could not summarise notes."));
+      const aiUnavailable =
+        (err?.status === 502 || err?.status === 503) && err.body?.message;
+      setError(
+        aiUnavailable
+          ? err.body.message
+          : friendlyError(err, "Could not summarise notes."),
+      );
     } finally {
       setLoading(false);
     }
@@ -69,31 +75,45 @@ export default function SummaryPanel({ bookId, notesCount }) {
 
   const remaining =
     usage && Number.isFinite(usage.remaining) ? usage.remaining : null;
+  const limit = usage?.limit ?? 10;
+  const outOfQuota = remaining === 0;
+  const visibleBullets = loading ? bulletsFromText(streamText) : bullets;
 
   return (
-    <section className="panel">
-      <h2 className="panel-title">AI summary</h2>
-      <p className="status video-caption">
-        Summarise this book&apos;s notes into up to 5 bullets (server-side LLM,
-        notes only). Limit: {usage?.limit ?? 10} per day for the demo reader.
-      </p>
+    <section className="panel summary-panel">
+      <div className="panel-head">
+        <h2 className="panel-title">AI summary</h2>
+        {remaining != null && (
+          <span className={outOfQuota ? "count-chip is-warn" : "count-chip"}>
+            {remaining} of {limit} left today
+          </span>
+        )}
+      </div>
 
-      <div className="form-row">
-        <span className="char-count">
-          {notesCount === 0
-            ? "No notes yet"
-            : `${notesCount} note${notesCount === 1 ? "" : "s"}`}
-          {remaining != null ? ` · ${remaining} summaries left today` : ""}
-        </span>
+      <div className="summary-intro">
+        <p className="status">
+          Turn this book&apos;s notes into up to 5 bullet points. The summary
+          uses your notes only.
+        </p>
         <button
           type="button"
           className="btn primary"
           onClick={handleSummarise}
-          disabled={loading}
+          disabled={loading || outOfQuota}
         >
-          {loading ? "Summarising…" : "Summarise"}
+          {loading
+            ? "Summarising…"
+            : notesCount === 0
+              ? "Summarise (no notes yet)"
+              : "Summarise"}
         </button>
       </div>
+
+      {loading && (
+        <div className="stream-bar" aria-hidden="true">
+          <span />
+        </div>
+      )}
 
       {error && (
         <p className="error inline" role="alert">
@@ -106,16 +126,12 @@ export default function SummaryPanel({ bookId, notesCount }) {
         </p>
       )}
 
-      {loading && streamText && (
-        <pre className="summary-stream" aria-live="polite">
-          {streamText}
-        </pre>
-      )}
-
-      {!loading && bullets.length > 0 && (
-        <ul className="summary-list">
-          {bullets.map((item) => (
-            <li key={item}>{item}</li>
+      {visibleBullets.length > 0 && (
+        <ul className="summary-list" aria-live="polite">
+          {visibleBullets.map((item, i) => (
+            <li key={`${i}-${item}`} className="summary-item">
+              {item}
+            </li>
           ))}
         </ul>
       )}

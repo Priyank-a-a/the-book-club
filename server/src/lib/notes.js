@@ -2,8 +2,18 @@ import mongoose from "mongoose";
 
 export const NOTE_MAX_LENGTH = 2000;
 
+/** Upper bound for pinTime / videoPosition (24h) — intros are minutes long. */
+export const MAX_MEDIA_SECONDS = 24 * 60 * 60;
+
+const INVISIBLE_CHARS = /[\u200B-\u200D\u2060\uFEFF]/g;
+
 export function isValidObjectId(id) {
   return mongoose.Types.ObjectId.isValid(id);
+}
+
+/** Length in user-visible code points, so an emoji counts as one character. */
+export function noteLength(text) {
+  return [...String(text)].length;
 }
 
 /**
@@ -31,7 +41,7 @@ export function validateNoteText(raw) {
 
   const text = raw.trim();
 
-  if (!text) {
+  if (!text.replace(INVISIBLE_CHARS, "").trim()) {
     return {
       ok: false,
       status: 400,
@@ -40,7 +50,7 @@ export function validateNoteText(raw) {
     };
   }
 
-  if (text.length > NOTE_MAX_LENGTH) {
+  if (noteLength(text) > NOTE_MAX_LENGTH) {
     return {
       ok: false,
       status: 400,
@@ -50,6 +60,44 @@ export function validateNoteText(raw) {
   }
 
   return { ok: true, text };
+}
+
+/** null/undefined = unpinned; otherwise a finite number of seconds in range. */
+export function validatePinTime(raw) {
+  if (raw === undefined || raw === null) {
+    return { ok: true, pinTime: null };
+  }
+  if (
+    typeof raw !== "number" ||
+    !Number.isFinite(raw) ||
+    raw < 0 ||
+    raw > MAX_MEDIA_SECONDS
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Invalid pinTime",
+      message: `pinTime must be null or a number of seconds between 0 and ${MAX_MEDIA_SECONDS}.`,
+    };
+  }
+  return { ok: true, pinTime: raw };
+}
+
+export function validatePosition(raw) {
+  if (
+    typeof raw !== "number" ||
+    !Number.isFinite(raw) ||
+    raw < 0 ||
+    raw > MAX_MEDIA_SECONDS
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Invalid position",
+      message: `Position must be a number of seconds between 0 and ${MAX_MEDIA_SECONDS}.`,
+    };
+  }
+  return { ok: true, position: raw };
 }
 
 export function formatNote(n) {

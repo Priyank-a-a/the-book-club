@@ -7,7 +7,8 @@ const noteSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      maxlength: 2000,
+      // Route validation enforces 2000 code points; emoji use 2 UTF-16 units each.
+      maxlength: 4000,
     },
     /** Video time in seconds when the note was pinned; null if unpinned. */
     pinTime: {
