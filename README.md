@@ -8,8 +8,7 @@ Full-stack book club app: browse books, watch a shared intro video, and keep not
 
 ## Current status
 
-**Phases 0–6 done** (core assignment + free-tier deploy pack).  
-Add the live Vercel URL at the top of this README after you deploy.
+**Phases 0–6 + bonuses done.** Put your live Vercel URL at the top of this README.
 
 | Area | Status |
 | --- | --- |
@@ -19,10 +18,12 @@ Add the live Vercel URL at the top of this README after you deploy.
 | Automated API tests | Done (`npm test`) |
 | Video play / pause / seek + resume position | Done |
 | Pin notes to video time + click-to-seek | Done |
+| Edit note keeps original `pinTime` | Done |
 | Mobile + loading + clear errors | Done |
 | No sign-in (one demo reader) | Done |
-| Vercel-ready API + static frontend | Done |
-| AI summary / Docker bonuses | Not implemented |
+| Vercel deploy | Done |
+| AI summary bonus (stream ≤5 bullets, 10/day) | Done |
+| Docker Compose bonus | Done |
 
 ## Prerequisites
 
@@ -107,8 +108,29 @@ Create a GitHub repo and push this project (grant the reviewer access).
 | `MONGODB_URI` | Atlas connection string (required) |
 | `SAMPLE_VIDEO_URL` | `/videos/intro.mp4` (optional; this is the default) |
 | `CLIENT_ORIGIN` | Your Vercel URL, e.g. `https://your-app.vercel.app` |
+| `GROQ_API_KEY` | Free Groq key for AI summary (optional but needed for Summarise) |
+| `SUMMARY_DAILY_LIMIT` | `10` (optional) |
 
 Do **not** commit `.env`.
+
+## Bonus: AI summary
+
+On a book page, **Summarise** sends that book’s notes to Groq from the **server** and streams up to 5 bullets. With no notes, the model is skipped. Cap: 10 summaries/day (demo reader), tracked in MongoDB.
+
+Local/Vercel: set `GROQ_API_KEY` (https://console.groq.com).
+
+## Bonus: Docker Compose
+
+```bash
+# optional: export GROQ_API_KEY=... for summaries inside Docker
+docker compose up --build
+```
+
+- App: http://localhost:8080  
+- API: http://localhost:4000  
+- MongoDB: localhost:27017  
+
+One `docker compose up` starts web + API + database.
 
 ### 4. Deploy
 
@@ -132,10 +154,10 @@ book-club-notes/
   .env.example
 ```
 
-## Known limitations / unfinished work
+## Known limitations
 
-- **AI Summarise** bonus and **Docker Compose** bonus are not implemented.
 - Free **Vercel cold starts** and Atlas spin-up can make the first request after idle slower; the UI shows loading states.
+- AI summary needs `GROQ_API_KEY`; without it, Summarise returns a clear server error.
 - Seed is idempotent: it does not wipe existing books.
 - One shared demo reader (no accounts / auth), as required.
 
@@ -150,4 +172,5 @@ AI agents (Cursor) were used. See [`ai-logs/README.md`](ai-logs/README.md) for:
 
 1. Clone → copy `.env.example` → set `MONGODB_URI` → `npm install` (root/server/client) → `npm run seed` → `npm run dev`
 2. `npm test`
-3. Open live Vercel URL (once deployed) and exercise books, notes, video resume, and pinned seeks
+3. Open live Vercel URL and exercise books, notes, video resume, pinned seeks, and Summarise (with `GROQ_API_KEY`)
+4. Optional: `docker compose up --build`

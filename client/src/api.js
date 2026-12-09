@@ -129,3 +129,86 @@ export function saveVideoPosition(bookId, position) {
     position,
   });
 }
+
+export function fetchSummaryUsage() {
+  return apiGet("/api/summarise/usage");
+}
+
+/**
+ * Request a notes summary. Handles both JSON (no notes / errors) and SSE streams.
+ * onChunk receives incremental text; returns { skipped, message, text, usage }.
+ */
+export async function summariseBook(bookId, { onChunk, signal } = {}) {
+  const res = await fetch(
+    `${BASE}/api/books/${encodeURIComponent(bookId)}/summarise`,
+    {
+      method: "POST",
+      headers: { Accept: "text/event-stream, application/json" },
+      signal,
+    },
+  );
+
+  const contentType = res.headers.get("content-type") || "";
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(
+      data.message || data.error || `Request failed (${res.status})`,
+      res.status,
+      data,
+    );
+  }
+
+  if (contentType.includes("application/json")) {
+    return res.json();
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let fullText = "";
+  let usage = null;
+  let skipped = false;
+  let message = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() || "";
+
+    for (const part of parts) {
+      const lines = part.split("\n");
+      let event = "message";
+      let dataLine = "";
+      for (const line of lines) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        if (line.startsWith("data:")) dataLine += line.slice(5).trim();
+      }
+      if (!dataLine) continue;
+      let payload;
+      try {
+        payload = JSON.parse(dataLine);
+      } catch {
+        continue;
+      }
+
+      if (event === "chunk" && payload.text) {
+        fullText += payload.text;
+        onChunk?.(payload.text, fullText);
+      } else if (event === "done") {
+        fullText = payload.text || fullText;
+        usage = payload.usage || usage;
+      } else if (event === "error") {
+        throw new ApiError(
+          payload.message || "Summary failed",
+          500,
+          payload,
+        );
+      }
+    }
+  }
+
+  return { skipped, message, text: fullText, usage };
+}

@@ -3,6 +3,11 @@
   "installCommand": "npm install && npm install --prefix server && npm install --prefix client",
   "buildCommand": "npm run vercel-build",
   "outputDirectory": "client/dist",
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 30
+    }
+  },
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }

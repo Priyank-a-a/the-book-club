@@ -475,6 +475,30 @@ h1,
   background: transparent;
 }
 
+.pin-readonly {
+  margin: 0.55rem 0 0;
+}
+
+.summary-list {
+  margin: 0.85rem 0 0;
+  padding-left: 1.15rem;
+}
+
+.summary-list li {
+  margin: 0.35rem 0;
+}
+
+.summary-stream {
+  margin: 0.85rem 0 0;
+  padding: 0.75rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #fff;
+  white-space: pre-wrap;
+  font: inherit;
+  color: var(--muted);
+}
+
 .video-caption {
   margin: 0 0 0.75rem;
 }

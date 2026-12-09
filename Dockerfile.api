@@ -1,0 +1,18 @@
+FROM node:20-alpine
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY server/package.json server/package-lock.json ./server/
+
+RUN npm install --omit=dev && npm install --omit=dev --prefix server
+
+COPY server ./server
+COPY api ./api
+
+ENV NODE_ENV=production
+ENV PORT=4000
+
+EXPOSE 4000
+
+CMD ["node", "server/src/index.js"]

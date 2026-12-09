@@ -3,6 +3,7 @@ import cors from "cors";
 import { CLIENT_ORIGIN } from "./config.js";
 import healthRouter from "./routes/health.js";
 import booksRouter from "./routes/books.js";
+import summariseRouter from "./routes/summarise.js";
 
 function isAllowedOrigin(origin) {
   if (!origin) return true; // same-origin / server-to-server / curl
@@ -37,12 +38,13 @@ export function createApp() {
   app.get("/", (_req, res) => {
     res.json({
       name: "Book Club Notes API",
-      docs: "GET /api/health, GET /api/books, notes CRUD under /api/books/:id/notes",
+      docs: "GET /api/health, GET /api/books, notes CRUD, POST /api/books/:id/summarise",
     });
   });
 
   app.use("/api", healthRouter);
   app.use("/api", booksRouter);
+  app.use("/api", summariseRouter);
 
   app.use((err, _req, res, _next) => {
     console.error(err);

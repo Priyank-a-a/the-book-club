@@ -42,7 +42,7 @@ export default function NotesPanel({
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState("");
-  const [editPinToVideo, setEditPinToVideo] = useState(true);
+  const [editPinTime, setEditPinTime] = useState(null);
   const [editError, setEditError] = useState("");
   const [editSaving, setEditSaving] = useState(false);
   const [deletingId, setDeletingId] = useState("");
@@ -83,13 +83,15 @@ export default function NotesPanel({
   function startEdit(note) {
     setEditingId(note.id);
     setEditDraft(note.text);
-    setEditPinToVideo(note.pinTime != null);
+    // Preserve existing pin; editing text must not change pinTime.
+    setEditPinTime(note.pinTime ?? null);
     setEditError("");
   }
 
   function cancelEdit() {
     setEditingId(null);
     setEditDraft("");
+    setEditPinTime(null);
     setEditError("");
   }
 
@@ -106,10 +108,9 @@ export default function NotesPanel({
     setEditError("");
     setEditSaving(true);
     try {
-      const pinTime = resolvePinTime(editPinToVideo, currentTime);
+      // Send text only — omit pinTime so the server leaves it unchanged.
       const { note } = await updateNote(bookId, editingId, {
         text: editDraft,
-        pinTime,
       });
       onNotesChange((notes || []).map((n) => (n.id === note.id ? note : n)));
       cancelEdit();
@@ -222,18 +223,11 @@ export default function NotesPanel({
                       disabled={editSaving}
                       aria-label="Edit note"
                     />
-                    <label className="check-row">
-                      <input
-                        type="checkbox"
-                        checked={editPinToVideo}
-                        onChange={(e) => setEditPinToVideo(e.target.checked)}
-                        disabled={editSaving}
-                      />
-                      <span>
-                        Pin to current video time{" "}
-                        <span className="pin-live">({liveLabel})</span>
-                      </span>
-                    </label>
+                    <p className="status pin-readonly">
+                      {editPinTime != null
+                        ? `Pin stays at ${formatTime(editPinTime)} (not changed by edit).`
+                        : "This note is not pinned (edit does not add a pin)."}
+                    </p>
                     {editError && (
                       <p className="error inline" role="alert">
                         {editError}

@@ -19,3 +19,8 @@ export const SAMPLE_VIDEO_URL =
 export const PORT = Number(process.env.PORT || 4000);
 export const MONGODB_URI = process.env.MONGODB_URI || "";
 export const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
+
+/** Groq free-tier key — server only, never expose to the client. */
+export const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
+export const GROQ_MODEL = process.env.GROQ_MODEL || "llama-3.1-8b-instant";
+export const SUMMARY_DAILY_LIMIT = Number(process.env.SUMMARY_DAILY_LIMIT || 10);

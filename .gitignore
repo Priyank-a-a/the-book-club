@@ -11,3 +11,4 @@ coverage/
 .vite/
 client/dist/
 server/coverage/
+mongo_data/

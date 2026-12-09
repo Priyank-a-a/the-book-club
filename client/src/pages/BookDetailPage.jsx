@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { fetchBook, friendlyError } from "../api.js";
 import NotesPanel from "../components/NotesPanel.jsx";
 import { ErrorBanner, LoadingStatus } from "../components/StatusMessage.jsx";
+import SummaryPanel from "../components/SummaryPanel.jsx";
 import VideoPlayer from "../components/VideoPlayer.jsx";
 
 export default function BookDetailPage() {
@@ -117,6 +118,11 @@ export default function BookDetailPage() {
             onNotesChange={handleNotesChange}
             currentTime={currentTime}
             onSeekToPin={handleSeekToPin}
+          />
+
+          <SummaryPanel
+            bookId={book.id}
+            notesCount={book.notes?.length || 0}
           />
         </>
       )}
